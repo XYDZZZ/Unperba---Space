@@ -175,7 +175,7 @@ function buildCampusSVG(){
   var LAPX=LAP_BEMX+LAP_BEMW+4;
   var LAPW=MASJX-LAPX-4;
 
-  var out='<svg width="'+W+'" height="'+SH+'" viewBox="0 0 '+W+' '+SH+'" xmlns="http://www.w3.org/2000/svg" style="display:block;">';
+  var out='<svg width="'+W+'" height="'+SH+'" viewBox="0 0 '+W+' '+SH+'" xmlns="http://www.w3.org/2000/svg" style="display:block;" shape-rendering="crispEdges" text-rendering="optimizeLegibility">';
   out+=mkGrid(W,SH);
 
   // YAYASAN
@@ -197,16 +197,20 @@ function buildCampusSVG(){
   out+=mkPassive('Parkiran Rektor',PRKX,Y1B,PRKW,SUBH,false);
   out+=mkPassive('Parkiran T. Mesin',PTMX,Y1B,PTMW,SUBH,false);
 
-  // LAPANGAN ROW
-  // Parkiran Dosen: sejajar K1, inside inner left
+    // LAPANGAN ROW
+  // Parkiran Dosen: SAME X and width as Kantin 1 (truly sejajar)
+  var PDOSX=K1X, PDOSW=KW;
+  // Masjid: SAME X and width as Kantin 2 (truly sejajar)
+  var MASJX=K2X, MASJW=KW;
+  // Lapangan fills FULL span between ParkDosen and Masjid
+  var LAPX=PDOSX+PDOSW;
+  var LAPW=MASJX-LAPX;
+
   out+=mkPassive('Parkiran Dosen',PDOSX,Y2,PDOSW,R2H,true);
-  // Sekre BEM in this row too? No — SekBEM is in sub-row above.
-  // Lapangan area
-  out+=mkArea('area-lapangan','Lapangan',LAPX-LAP_BEMW-4,Y2,LAPW+LAP_BEMW+4,R2H,false);
+  out+=mkArea('area-lapangan','',LAPX,Y2,LAPW,R2H,false);
   var lc=getRoomColors('area-lapangan');
-  out+=T(LAPX-LAP_BEMW-4+(LAPW+LAP_BEMW+4)/2,Y2+R2H/2+8,'Lapangan',lc.text||'rgba(34,197,94,0.7)',20,800,'Outfit');
-  // Masjid: sejajar K2
-  out+=mkArea('area-masjid','Masjid',MASJX,Y2+12,MASJW,R2H-24,false);
+  out+=T(LAPX+LAPW/2,Y2+R2H/2+8,'Lapangan',lc.text||'rgba(34,197,94,0.7)',20,800,'Outfit');
+  out+=mkArea('area-masjid','Masjid',MASJX,Y2,MASJW,R2H,true);
 
   // GEDUNG UTAMA
   out+='<g class="mroom" onclick="openBuildingModal()" style="cursor:pointer;">'
@@ -251,15 +255,35 @@ function openBuildingModal(){
 
 function buildFloorSVG(lantai){
   var W=960;
-  // Lantai 4: Auditorium
+  // Lantai 4: Auditorium (bookable)
   if(lantai===4){
-    return '<svg viewBox="0 0 '+W+' 130" style="height:130px;">'
-      +mkGrid(W,130)
-      +R(8,8,W-16,114,'rgba(255,255,255,0.01)','#1e2a40',1,6)
-      +'<path d="M280,16 L680,16 L680,62 Q480,122 280,62 Z" fill="rgba(79,142,247,0.06)" stroke="#2a3a5a" stroke-width="1"/>'
-      +R(350,64,260,50,'rgba(255,255,255,0.02)','#2a3a5a',.8,3)
-      +T(480,44,'Auditorium H.B. Soesasi','#4a5a7a',13)
-      +T(480,88,'Aula Utama \u2014 Fasilitas Umum','#3a4a66',10)
+    var H4=160;
+    var ac=getRoomColors('room-audi');
+    var st4=DB.getRoomStatus('room-audi');
+    var stl4=(STATUS_CFG[st4]&&STATUS_CFG[st4].label)||'';
+    return '<svg viewBox="0 0 '+W+' '+H4+'" style="height:'+H4+'px;" shape-rendering="crispEdges" text-rendering="optimizeLegibility">'
+      +mkGrid(W,H4)
+      +R(4,4,W-8,H4-8,'rgba(255,255,255,0.01)','#1e2a40',1.2,6)
+      // Toilet placeholders
+      +R(8,14,38,H4-28,'rgba(255,255,255,0.02)','#1a2438',.8,3)
+      +T(27,H4/2+4,'Toilet','#1e2a40',8,null,'DM Sans','-90,27,'+(H4/2))
+      +R(W-46,14,38,H4-28,'rgba(255,255,255,0.02)','#1a2438',.8,3)
+      +T(W-27,H4/2+4,'Toilet','#1e2a40',8,null,'DM Sans','-90,'+(W-27)+','+(H4/2))
+      // Auditorium — large bookable room
+      +'<rect class="mroom" x="52" y="14" width="'+(W-104)+'" height="'+(H4-28)+'" rx="6"'
+        +' fill="'+ac.fill+'" stroke="'+ac.stroke+'" stroke-width="1.8"'
+        +" onclick=\"handleFloorRoomClick('room-audi')\"/>"
+      // Semicircle stage shape inside
+      +'<path d="M'+(W/2-140)+','+(H4-42)+' Q'+W/2+','+(H4-80)+' '+(W/2+140)+','+(H4-42)+' Z"'
+        +' fill="'+ac.stroke+'18" stroke="'+ac.stroke+'55" stroke-width="1" pointer-events="none"/>'
+      // Rows of seats (decorative)
+      +'<ellipse cx="'+W/2+'" cy="'+(H4/2-10)+'" rx="180" ry="30" fill="none" stroke="'+ac.stroke+'22" stroke-width=".8" pointer-events="none"/>'
+      +'<ellipse cx="'+W/2+'" cy="'+(H4/2-10)+'" rx="130" ry="20" fill="none" stroke="'+ac.stroke+'22" stroke-width=".8" pointer-events="none"/>'
+      +'<ellipse cx="'+W/2+'" cy="'+(H4/2-10)+'" rx="80" ry="12" fill="none" stroke="'+ac.stroke+'22" stroke-width=".8" pointer-events="none"/>'
+      +T(W/2,H4/2-24,'Auditorium H.B. Soesasi',ac.text,14,800,'Outfit')
+      +T(W/2,H4/2-6,'Kapasitas 500 orang',ac.stroke,9.5)
+      +T(W/2,H4/2+10,stl4,ac.stroke,9,600)
+      +Door(W/2,H4-14,16)
       +'</svg>';
   }
   if(lantai===3) return buildLantai3SVG(W);
@@ -297,7 +321,7 @@ function buildLantai3SVG(W){
   var totalRight=rightItems.reduce(function(s,it){return s+it.w+3;},0)-3;
   var startX=Math.max(8,Math.floor((W-totalLeft-3-PERPW-3-totalRight)/2));
 
-  var out='<svg viewBox="0 0 '+W+' '+H+'" style="height:'+H+'px;min-width:760px;">'
+  var out='<svg viewBox="0 0 '+W+' '+H+'" style="height:'+H+'px;min-width:760px;" shape-rendering="crispEdges" text-rendering="optimizeLegibility">'
     +mkGrid(W,H)
     +R(4,4,W-8,H-8,'rgba(255,255,255,0.01)','#1e2a40',1.2,6);
 
@@ -353,7 +377,7 @@ function buildLantai3SVG(W){
 function buildLantai2SVG(W){
   var H=160;
   var rooms=DB.getRooms().filter(function(r){return r.lantai===2;});
-  var out='<svg viewBox="0 0 '+W+' '+H+'" style="height:'+H+'px;min-width:760px;">'
+  var out='<svg viewBox="0 0 '+W+' '+H+'" style="height:'+H+'px;min-width:760px;" shape-rendering="crispEdges" text-rendering="optimizeLegibility">'
     +mkGrid(W,H)+R(4,4,W-8,H-8,'rgba(255,255,255,0.01)','#1e2a40',1.2,6);
 
   // Items: Toilet | UPT SI | R.LAB (Lab.Kom 1) | R.Biro | Rektorat | [FEB complex] | [FST complex] | Toilet
@@ -430,7 +454,7 @@ function buildLantai1SVG(W){
   ];
   var total=items.reduce(function(s,it){return s+it.w+3;},0)-3;
   var cx=Math.max(8,Math.floor((W-total)/2));
-  var out='<svg viewBox="0 0 '+W+' '+H+'" style="height:'+H+'px;min-width:760px;">'
+  var out='<svg viewBox="0 0 '+W+' '+H+'" style="height:'+H+'px;min-width:760px;" shape-rendering="crispEdges" text-rendering="optimizeLegibility">'
     +mkGrid(W,H)+R(4,4,W-8,H-8,'rgba(255,255,255,0.01)','#1e2a40',1.2,6);
   items.forEach(function(it){
     out+=drawFloorRoom(it,cx,14,it.w,H-28,rooms);

@@ -72,11 +72,39 @@ function openOverlay(id){document.getElementById(id).classList.add('open');}
 function closeOverlay(id){document.getElementById(id).classList.remove('open');}
 document.addEventListener('DOMContentLoaded',function(){
   document.querySelectorAll('.overlay').forEach(function(o){
-    o.addEventListener('click',function(e){if(e.target===o)o.classList.remove('open');});
+    o.addEventListener('click',function(e){
+      if(e.target!==o)return;
+      // If overlay has data-confirm-close, show warning
+      if(o.getAttribute('data-confirm-close')==='true'){
+        showBookingWarning(o);
+      } else {
+        o.classList.remove('open');
+      }
+    });
   });
 });
 
-// ── Room Panel ───────────────────────────────────────────────
+function showBookingWarning(overlay){
+  if(document.getElementById('bookingExitWarn'))return;
+  var bg=document.createElement('div');
+  bg.id='bookingExitWarn';
+  bg.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;padding:16px;';
+  var box=document.createElement('div');
+  box.style.cssText='background:var(--surface);border:1px solid var(--border2);border-radius:16px;padding:24px 28px;max-width:340px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.8);';
+  box.innerHTML='<div style="font-size:1.4rem;margin-bottom:10px;">&#9888;</div>'
+    +'<div style="font-family:var(--font-display);font-size:1rem;font-weight:700;margin-bottom:8px;">Yakin ingin keluar?</div>'
+    +'<div style="font-size:.84rem;color:var(--text2);margin-bottom:20px;line-height:1.5;">Data booking yang sudah diisi akan hilang jika keluar sekarang.</div>'
+    +'<div style="display:flex;gap:10px;justify-content:center;">'
+    +'<button id="btnStay" style="padding:9px 18px;border-radius:9px;background:var(--surface2);color:var(--text);border:1px solid var(--border2);font-family:var(--font);font-size:.875rem;font-weight:600;cursor:pointer;">Lanjut Isi</button>'
+    +'<button id="btnLeave" style="padding:9px 18px;border-radius:9px;background:var(--red-dim);color:var(--red);border:1px solid var(--red-border);font-family:var(--font);font-size:.875rem;font-weight:600;cursor:pointer;">Keluar</button>'
+    +'</div>';
+  bg.appendChild(box);
+  document.body.appendChild(bg);
+  document.getElementById('btnStay').onclick=function(){bg.remove();};
+  document.getElementById('btnLeave').onclick=function(){bg.remove();overlay.classList.remove('open');};
+}
+
+
 function openRoomPanel(roomId){
   var room=DB.getRoom(roomId); if(!room)return;
   var status=DB.getRoomStatus(roomId);
@@ -118,6 +146,14 @@ function openRoomPanel(roomId){
       :'<button class="book-btn" disabled>'+(disMsg[status]||'Tidak dapat dipinjam')+'</button>')
   document.getElementById('roomPanel').classList.add('open');
 }
+// Handle room click from within building modal floor plan
+// Opens room panel but KEEPS building modal open so user can go back
+function handleFloorRoomClick(roomId){
+  openRoomPanel(roomId);
+  // Don't close building modal - user can still see floor plan
+  // Building modal goes behind room panel on mobile
+}
+
 function closeRoomPanel(){ document.getElementById('roomPanel').classList.remove('open'); }
 
 // ── Booking ──────────────────────────────────────────────────
@@ -164,12 +200,24 @@ function submitBooking(){
     catatan_tambahan:note,status:autoApprove?'approved':'pending'});
   closeOverlay('bookingOverlay'); closeRoomPanel();
   renderCampusSVG(); updatePendingBadge(); dispatchUpdate('booking');
-  toast(autoApprove?'Booking disetujui otomatis!':'Pengajuan dikirim. Menunggu persetujuan.',autoApprove?'success':'info');
+  if(autoApprove){
+    toast('Booking disetujui otomatis! Notifikasi akan dikirim ke WhatsApp '+session.wa,'success');
+    showWANotifInfo(room.nama,'approved',session.wa);
+  } else {
+    toast('Pengajuan dikirim. Notifikasi persetujuan akan dikirim ke WA Anda.','info');
+    showWANotifInfo(room.nama,'pending',session.wa);
+  }
 }
 
 // ── My Bookings ──────────────────────────────────────────────
 function renderMyBookings(){
   var all=DB.getBookings().filter(function(b){return b.user_id===session.id||b.user_nama===session.nama;});
+  // Wrap table for responsive scroll
+  var tableCard=document.querySelector('#page-bookings .table-card');
+  if(tableCard&&!tableCard.querySelector('.table-wrap')){
+    var tbl=tableCard.querySelector('table');
+    if(tbl){var wrap=document.createElement('div');wrap.className='table-wrap';tbl.parentNode.insertBefore(wrap,tbl);wrap.appendChild(tbl);}
+  }
   var tbody=document.getElementById('myBookingsTbody');
   if(!all.length){tbody.innerHTML='<tr><td colspan="8" class="empty-cell">Belum ada pengajuan.</td></tr>';return;}
   tbody.innerHTML=all.slice().reverse().map(function(b){
@@ -203,6 +251,7 @@ function renderValidatorPage(){
   var pending=all.filter(function(b){return b.status==='pending';});
   var approved=all.filter(function(b){return b.status==='approved';});
   var rejected=all.filter(function(b){return b.status==='rejected';});
+
   document.getElementById('valStats').innerHTML=[
     {num:pending.length, lbl:'Pending',   color:'yellow',icon:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'},
     {num:approved.length,lbl:'Disetujui', color:'green', icon:'<polyline points="20 6 9 17 4 12"/>'},
@@ -212,51 +261,119 @@ function renderValidatorPage(){
       +'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--'+s.color+')" stroke-width="2">'+s.icon+'</svg>'
       +'</div><div><div class="stat-num">'+s.num+'</div><div class="stat-lbl">'+s.lbl+'</div></div></div>';
   }).join('');
+
+  // Read filter values
+  var sfEl=document.getElementById('valStatusFilter');
+  var tfEl=document.getElementById('valTimeFilter');
+  var statusF=sfEl?sfEl.value:'pending';
+  var timeF=tfEl?tfEl.value:'all';
+
+  // Time filter helper
+  function inTimeRange(iso){
+    if(timeF==='all')return true;
+    var d=new Date(iso), now=new Date();
+    if(timeF==='today'){
+      return d.toDateString()===now.toDateString();
+    }
+    if(timeF==='week'){
+      var weekAgo=new Date(now); weekAgo.setDate(weekAgo.getDate()-7);
+      return d>=weekAgo;
+    }
+    if(timeF==='month'){
+      var monthAgo=new Date(now); monthAgo.setMonth(monthAgo.getMonth()-1);
+      return d>=monthAgo;
+    }
+    return true;
+  }
+
+  // Get filtered bookings
+  var filtered=all.filter(function(b){
+    if(statusF==='pending') return b.status==='pending';
+    if(statusF==='approved') return b.status==='approved';
+    if(statusF==='rejected') return b.status==='rejected';
+    return true; // 'all'
+  }).filter(function(b){return inTimeRange(b.created_at);});
+
   var list=document.getElementById('conflictList');
 
-  // History section header
-  var histSection='<div class="table-card" style="margin-top:20px;">'
-    +'<div class="table-head" style="display:flex;align-items:center;justify-content:space-between;">'
-    +'<h3 style="font-size:.95rem;font-weight:700;">&#128203; Riwayat Keputusan</h3>'
-    +'<span style="font-size:.78rem;color:var(--text3);">Semua booking yang telah diproses</span>'
-    +'</div>'
-    +renderValidatorHistory()
-    +'</div>';
-
-  if(!pending.length){
-    list.innerHTML='<div class="schedule-card" style="padding:40px;text-align:center;color:var(--text3);">Tidak ada pengajuan pending &#10003;</div>'
-      +histSection;
-    return;
+  if(statusF==='pending'||statusF==='all'){
+    var showPending=filtered.filter(function(b){return b.status==='pending';});
+    if(!showPending.length&&statusF==='pending'){
+      list.innerHTML='<div class="schedule-card" style="padding:40px;text-align:center;color:var(--text3);">Tidak ada pengajuan pending saat ini &#10003;</div>'
+        +buildHistoryTable(all);
+      return;
+    }
+    var pendingHTML=showPending.slice().reverse().map(function(b){
+      var cf=DB.getConflicts(b.room_id,b.waktu_mulai,b.waktu_selesai,b.id);
+      var cfNote=cf.length>0
+        ?'<span style="color:var(--yellow);font-size:.77rem;">&#9888; '+cf.length+' pengajuan lain beriris waktu</span>'
+        :'<span style="color:var(--green);font-size:.77rem;">&#10003; Tidak ada konflik</span>';
+      // Calculate deadline: 24h from creation
+      var created=new Date(b.created_at);
+      var deadline=new Date(created.getTime()+24*60*60*1000);
+      var now=new Date();
+      var hoursLeft=Math.max(0,Math.round((deadline-now)/3600000));
+      var deadlineBadge='<span style="font-size:.72rem;color:'+(hoursLeft<3?'var(--red)':'var(--yellow)')+';">&#9201; Tenggat: '+hoursLeft+' jam lagi</span>';
+      return '<div class="conflict-card">'
+        +'<div class="cc-info">'
+        +'<div class="cc-room">'+b.room_nama+'</div>'
+        +'<div class="cc-meta">'
+        +'<span>&#128100; '+b.user_nama+' <span class="role-tag rt-'+b.user_role+'" style="font-size:.62rem;">'+b.user_role+'</span></span>'
+        +'<span>&#128197; '+fmtDate(b.waktu_mulai)+'</span>'
+        +'<span>&#9201; s.d. '+fmtDate(b.waktu_selesai)+'</span>'
+        +'<span>&#128101; '+b.estimasi_peserta+' org</span>'
+        +'</div>'
+        +'<div class="cc-purpose">'+b.tujuan_acara+'</div>'
+        +'<div style="display:flex;gap:10px;margin-top:5px;">'+cfNote+'&nbsp;&nbsp;'+deadlineBadge+'</div>'
+        +'<div class="cc-id" style="margin-top:4px;">ID: '+b.id+' &middot; Diajukan: '+fmtDate(b.created_at)+'</div>'
+        +'</div>'
+        +'<div class="cc-actions">'
+        +'<button class="btn-acc" onclick="approveBooking(\'' + b.id + '\')">&#10003; ACC</button>'
+        +'<button class="btn-rej" onclick="openRejectModal(\'' + b.id + '\')">&#10005; Tolak</button>'
+        +'</div></div>';
+    }).join('');
+    list.innerHTML=pendingHTML+buildHistoryTable(all);
+  } else {
+    // Showing approved/rejected/all history
+    list.innerHTML=buildHistoryTable(filtered, true);
   }
-  list.innerHTML=pending.slice().reverse().map(function(b){
-    var cf=DB.getConflicts(b.room_id,b.waktu_mulai,b.waktu_selesai,b.id);
-    var cfNote=cf.length>0
-      ?'<span style="color:var(--yellow);font-size:.77rem;">&#9888; '+cf.length+' pengajuan lain beriris waktu</span>'
-      :'<span style="color:var(--green);font-size:.77rem;">&#10003; Tidak ada konflik</span>';
-    return '<div class="conflict-card">'
-      +'<div class="cc-info">'
-      +'<div class="cc-room">'+b.room_nama+'</div>'
-      +'<div class="cc-meta">'
-      +'<span>&#128100; '+b.user_nama+' <span class="role-tag rt-'+b.user_role+'" style="font-size:.62rem;">'+b.user_role+'</span></span>'
-      +'<span>&#128197; '+fmtDate(b.waktu_mulai)+'</span>'
-      +'<span>&#9201; s.d. '+fmtDate(b.waktu_selesai)+'</span>'
-      +'<span>&#128101; '+b.estimasi_peserta+' org</span>'
-      +'</div>'
-      +'<div class="cc-purpose">'+b.tujuan_acara+'</div>'
-      +'<div style="margin-top:5px;">'+cfNote+'</div>'
-      +'<div class="cc-id" style="margin-top:4px;">ID: '+b.id+' &middot; '+fmtDate(b.created_at)+'</div>'
-      +'</div>'
-      +'<div class="cc-actions">'
-      +'<button class="btn-acc" onclick="approveBooking(\''+b.id+'\')">&#10003; ACC</button>'
-      +'<button class="btn-rej" onclick="openRejectModal(\''+b.id+'\')">&#10005; Tolak</button>'
-      +'</div></div>';
-  }).join('')+histSection;
 }
+
+function buildHistoryTable(bookings, fullView){
+  var hist=bookings.filter(function(b){
+    return b.status==='approved'||b.status==='rejected'||b.status==='cancelled';
+  }).slice().reverse();
+  if(!hist.length&&!fullView) return '';
+
+  var rows=hist.length ? hist.map(function(b){
+    var sc=STATUS_CFG[b.status]||STATUS_CFG.unknown;
+    return '<tr>'
+      +'<td style="font-weight:600;">'+b.room_nama+'</td>'
+      +'<td style="font-size:.82rem;">'+b.user_nama+'<br><span style="font-size:.7rem;color:var(--text3);">'+b.user_role+'</span></td>'
+      +'<td style="font-size:.82rem;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+b.tujuan_acara+'</td>'
+      +'<td style="font-size:.78rem;color:var(--text2);">'+fmtDate(b.waktu_mulai)+'</td>'
+      +'<td><span class="pill '+sc.pill+'" style="font-size:.68rem;"><span class="dot" style="background:'+sc.color+'"></span>'+sc.label+'</span></td>'
+      +'<td style="font-size:.78rem;color:var(--text2);">'+(b.catatan_val||'-')+'</td>'
+      +'</tr>';
+  }).join('') : '<tr><td colspan="6" class="empty-cell">Belum ada riwayat.</td></tr>';
+
+  return '<div class="table-card" style="margin-top:'+(fullView?'0':'16px')+'">'
+    +'<div class="table-head"><h3>&#128203; Riwayat Keputusan</h3>'
+    +'<span style="font-size:.78rem;color:var(--text3);">'+hist.length+' entri</span></div>'
+    +'<div class="table-wrap">'
+    +'<table><thead><tr>'
+    +'<th>Ruangan</th><th>Pengaju</th><th>Tujuan</th><th>Waktu</th><th>Status</th><th>Catatan</th>'
+    +'</tr></thead><tbody>'+rows+'</tbody></table></div></div>';
+}
+
+
 function approveBooking(id){
   var b=DB.getBookings().find(function(x){return x.id===id;}); if(!b)return;
   var cf=DB.getConflicts(b.room_id,b.waktu_mulai,b.waktu_selesai,id);
   cf.forEach(function(c){DB.updateBooking(c.id,{status:'rejected',catatan_val:'Kalah antrean dengan "'+b.tujuan_acara+'" ('+b.user_nama+')'});});
   DB.updateBooking(id,{status:'approved',catatan_val:'Disetujui oleh Validator'});
+  sendWAToUser(b,'approved','Disetujui oleh Validator');
+  cf.forEach(function(c){sendWAToUser(c,'rejected','Kalah antrean');});
   toast('Booking '+b.room_nama+' disetujui.'+(cf.length?' '+cf.length+' lainnya ditolak otomatis.':''),'success');
   renderValidatorPage(); renderCampusSVG(); updatePendingBadge();
 }
@@ -266,6 +383,7 @@ function submitReject(){
   var reason=document.getElementById('rejectReason').value.trim()||'Ditolak oleh Validator';
   var b=DB.getBookings().find(function(x){return x.id===rejectTargetId;});
   DB.updateBooking(rejectTargetId,{status:'rejected',catatan_val:reason});
+  sendWAToUser(b,'rejected',reason);
   closeOverlay('rejectOverlay');
   toast('Booking '+(b?b.room_nama:'')+' ditolak.','error');
   rejectTargetId=null; renderValidatorPage(); renderCampusSVG(); updatePendingBadge();
@@ -677,3 +795,57 @@ document.addEventListener('DOMContentLoaded',function(){
 setInterval(function(){
   renderCampusSVG();
 },30000);
+
+// ── WhatsApp Notification Info ─────────────────────────────
+function showWANotifInfo(roomNama, status, waNumber){
+  var msgs={
+    approved: 'Booking Anda untuk *'+roomNama+'* telah *DISETUJUI* ✅\nSilakan datang tepat waktu.',
+    pending:  'Booking Anda untuk *'+roomNama+'* sedang *DIPROSES* ⏳\nNotifikasi akan dikirim saat disetujui/ditolak.',
+    rejected: 'Booking Anda untuk *'+roomNama+'* *DITOLAK* ❌\nSilakan hubungi validator untuk informasi lebih lanjut.'
+  };
+  var waMsg = msgs[status]||'';
+  var waUrl = 'https://wa.me/'+waNumber+'?text='+encodeURIComponent('[UNPERBA Smart Campus]\n'+waMsg);
+
+  // Show info popup
+  var bg=document.createElement('div');
+  bg.style.cssText='position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,0.4);display:flex;align-items:flex-end;justify-content:center;padding:16px;';
+  var box=document.createElement('div');
+  box.style.cssText='background:var(--surface);border:1px solid var(--border2);border-radius:16px 16px 16px 16px;padding:20px 22px;max-width:440px;width:100%;box-shadow:var(--shadow-lg);margin-bottom:80px;';
+  box.innerHTML='<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">'
+    +'<div style="width:36px;height:36px;border-radius:50%;background:#25d366;display:flex;align-items:center;justify-content:center;flex-shrink:0;">'
+    +'<svg width="18" height="18" viewBox="0 0 24 24" fill="white"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
+    +'</div>'
+    +'<div><div style="font-weight:700;font-size:.95rem;">Notifikasi WhatsApp</div>'
+    +'<div style="font-size:.78rem;color:var(--text2);">Kirim ke: +'+waNumber+'</div></div></div>'
+    +'<div style="background:var(--surface2);border-radius:10px;padding:12px;font-size:.83rem;line-height:1.6;color:var(--text2);margin-bottom:14px;font-family:var(--font-mono);white-space:pre-wrap;">'
+    +'[UNPERBA Smart Campus]\n'+waMsg+'</div>'
+    +'<div style="font-size:.76rem;color:var(--text3);margin-bottom:14px;">&#8505; Dalam produksi, notifikasi ini dikirim otomatis via WhatsApp API. Untuk demo, klik tombol di bawah untuk simulasi.</div>'
+    +'<div style="display:flex;gap:8px;">'
+    +'<a href="'+waUrl+'" target="_blank" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;border-radius:9px;background:#25d366;color:#fff;font-weight:700;font-size:.87rem;text-decoration:none;">'
+    +'<svg width="16" height="16" viewBox="0 0 24 24" fill="white"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
+    +' Buka WhatsApp</a>'
+    +'<button onclick="this.closest(\'div[style]\').parentElement.remove()" style="padding:10px 16px;border-radius:9px;background:var(--surface2);color:var(--text);border:1px solid var(--border2);font-family:var(--font);font-size:.87rem;font-weight:600;cursor:pointer;">Tutup</button>'
+    +'</div>';
+  bg.appendChild(box);
+  bg.addEventListener('click',function(e){if(e.target===bg)bg.remove();});
+  document.body.appendChild(bg);
+  setTimeout(function(){bg.remove();},8000);
+}
+
+// ── WA notification on approve/reject (for validator) ──────
+function sendWAToUser(booking, status, catatan){
+  if(!booking||!booking.user_wa) return;
+  var msgs={
+    approved:'Booking Anda untuk *'+booking.room_nama+'* pada '+fmtDate(booking.waktu_mulai)+' telah *DISETUJUI* ✅',
+    rejected: 'Booking Anda untuk *'+booking.room_nama+'* pada '+fmtDate(booking.waktu_mulai)+' *DITOLAK* ❌\nAlasan: '+(catatan||'Tidak ada keterangan')
+  };
+  var msg=msgs[status]||'';
+  if(msg&&booking.user_wa){
+    var waUrl='https://wa.me/'+booking.user_wa+'?text='+encodeURIComponent('[UNPERBA Smart Campus]\n'+msg);
+    // Auto-open in new tab (will be blocked by popup blocker, that's normal)
+    // In production: replace with actual WA Business API call
+    var link=document.createElement('a');
+    link.href=waUrl; link.target='_blank'; link.rel='noopener';
+    link.click();
+  }
+}

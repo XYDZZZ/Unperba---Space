@@ -41,6 +41,8 @@ var DB={
       {id:'room-305',       nama:'Ruang 305',         lantai:3,tipe:'kelas',   kategori:'terbatas',kapasitas:50, status_fisik:'aktif',fasilitas:['AC','Proyektor','Papan Tulis','Kursi','Meja Dosen'],metadata:{proyektor:true,ac:true}},
       {id:'room-306',       nama:'Ruang 306',         lantai:3,tipe:'kelas',   kategori:'bebas',   kapasitas:20, status_fisik:'aktif',fasilitas:['AC','Proyektor','Papan Tulis','Kursi','Meja Dosen'],metadata:{proyektor:true,ac:true}},
       {id:'room-307',       nama:'Ruang 307',         lantai:3,tipe:'kelas',   kategori:'bebas',   kapasitas:20, status_fisik:'aktif',fasilitas:['AC','Proyektor','Papan Tulis','Kursi','Meja Dosen'],metadata:{proyektor:true,ac:true}},
+      // ── LANTAI 4 ──────────────────────────────────────
+      {id:'room-audi',      nama:'Auditorium H.B. Soesasi',lantai:4,tipe:'aula',kategori:'terbatas',kapasitas:500,status_fisik:'aktif',fasilitas:['AC','Proyektor','Sound System','Podium','Kursi','Panggung'],metadata:{proyektor:true,ac:true,sound:true}},
       // ── AREA KAMPUS ──────────────────────────────────
       {id:'area-yayasan',   nama:'Gedung Yayasan',   lantai:0,tipe:'fasilitas',kategori:'khusus', kapasitas:50, status_fisik:'aktif',fasilitas:['AC','Ruang Rapat'],metadata:{}},
       {id:'area-kantin1',   nama:'Kantin 1',          lantai:0,tipe:'fasilitas',kategori:'umum',   kapasitas:100,status_fisik:'aktif',fasilitas:['Makanan & Minuman'],metadata:{}},
@@ -66,8 +68,9 @@ var DB={
     if(!d){var r=this.defaultRooms();this.saveRooms(r);return r;}
     var rooms=JSON.parse(d);
     // Migrate: check if new rooms exist
+    var hasAudi=rooms.some(function(r){return r.id==='room-audi';});
     var hasLab2=rooms.some(function(r){return r.id==='room-lab2';});
-    if(!hasLab2){localStorage.removeItem(this.ROOMS_KEY);var r2=this.defaultRooms();this.saveRooms(r2);return r2;}
+    if(!hasLab2||!hasAudi){localStorage.removeItem(this.ROOMS_KEY);var r2=this.defaultRooms();this.saveRooms(r2);return r2;}
     return rooms;
   },
   saveRooms:function(r){localStorage.setItem(this.ROOMS_KEY,JSON.stringify(r));},
